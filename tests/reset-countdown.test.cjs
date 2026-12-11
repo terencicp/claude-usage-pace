@@ -74,9 +74,9 @@ test("the page runner updates reset countdowns even with zero usage", () => {
   const { ns, pb, span, sandbox } = setup("Current session", "Resets at 9:30 PM");
   pb.getAttribute = () => "0";
   for (const name of ["cleanupLimitFeedback", "applyTrackStyle", "updateLimitFeedback",
-    "markDays", "expandWeeklyLimits"]) ns[name] = () => {};
+    "markDays", "findUsedSpan", "widenBars", "expandWeeklyLimits"]) ns[name] = () => {};
   Object.assign(sandbox, {
-    document: { querySelectorAll: () => [pb], documentElement: {} },
+    document: { querySelectorAll: (selector) => (selector === ns.USAGE_BAR_SELECTOR ? [pb] : []), documentElement: {} },
     setTimeout: (callback) => { callback(); return 1; },
     setInterval: () => {},
     matchMedia: () => ({ addEventListener() {} }),

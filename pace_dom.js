@@ -4,6 +4,29 @@
 
   const ns = (window.__usagePace = window.__usagePace || {});
 
+  // Only write when the value differs, so the mutation observer settles.
+  ns.setStyle = function setStyle(el, property, value) {
+    if (el.style.getPropertyValue(property) !== value) el.style.setProperty(property, value, "important");
+  };
+
+  // Claude reserves wide fixed columns either side of each bar. Fit the label
+  // column to its text, padding the shorter labels so the bars still start
+  // together; content.js narrows the percent column the same way.
+  ns.widenBars = function widenBars(bars) {
+    const labels = [];
+    for (const pb of bars) {
+      const label = ns.findLimitRow(pb)?.firstElementChild;
+      if (!label || label.contains(pb)) continue;
+      ns.setStyle(label, "width", "max-content");
+      const width = label.getBoundingClientRect().width;
+      if (width) labels.push({ label, width }); // rows in a collapsed panel have no box
+    }
+    const widest = Math.max(...labels.map(({ width }) => width));
+    for (const { label, width } of labels) {
+      ns.setStyle(label, "margin-inline-end", `${(widest - width).toFixed(1)}px`);
+    }
+  };
+
   // Claude folds model limits (Fable) under the weekly row. Open each mounted
   // toggle through its own click handler, retrying while the page is still
   // hydrating (early clicks are ignored), and leave it alone once it has been
@@ -79,8 +102,10 @@
           }
         }
         if (span.children.length) continue;
-        const replacement = labels[(span.textContent || "").trim().toLowerCase()];
-        if (replacement) {
+        const text = (span.textContent || "").trim();
+        const replacement = labels[text.toLowerCase()]
+          || text.replace(/^Up to (\d+%) of your weekly limit$/i, "$1 of weekly limit");
+        if (replacement !== text) {
           span.textContent = replacement;
           return true;
         }

@@ -11,6 +11,10 @@
         heading.textContent = "Claude usage";
       }
     }
+    // The per-product breakdown of the week (Claude Code) adds nothing here.
+    for (const list of document.querySelectorAll('[data-testid="week-products"]')) {
+      ns.setStyle(list, "display", "none");
+    }
     const bars = document.querySelectorAll(ns.USAGE_BAR_SELECTOR);
     ns.cleanupLimitFeedback(bars);
     for (const pb of bars) {
@@ -30,9 +34,14 @@
       }
       ns.applyTrackStyle(pb, color);
       ns.markDays(pb, ns.elapsedAndKind(resetText, pb)?.kind === "weekly");
-      const usedSpan = result && ns.findUsedSpan(pb);
-      if (usedSpan) ns.augmentUsedSpan(usedSpan, usagePct, result, color, resetText);
+      const usedSpan = ns.findUsedSpan(pb);
+      if (usedSpan) {
+        ns.setStyle(usedSpan, "min-width", "5.5rem"); // Claude reserves 11rem
+        if (result) ns.augmentUsedSpan(usedSpan, usagePct, result, color, resetText);
+      }
     }
+    // After the labels and countdowns above have their final text.
+    ns.widenBars(bars);
     // Last, so a markup change here can never block the bar updates above.
     ns.expandWeeklyLimits();
   }
@@ -56,7 +65,8 @@
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["style", "class", "data-theme", "aria-valuenow"],
+    // aria-expanded/hidden: rows revealed by the weekly toggle need measuring.
+    attributeFilter: ["style", "class", "data-theme", "aria-valuenow", "aria-expanded", "hidden"],
   });
 
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", schedule);

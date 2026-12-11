@@ -22,7 +22,9 @@ English and Spanish only.
 
 The expandable weekly section opens by default so Fable is always visible;
 collapse it yourself and it stays collapsed until the page reloads.
-The row layout is Claude's own.
+The label and percent columns shrink to their text so the bars use the full
+row width, the Fable note is shortened to "50% of weekly limit", and the
+per-product breakdown of the week (the Claude Code row) is hidden.
 
 All limit resets show a live countdown: `2d 10h` for weekly resets, or
 `4h 23m` for resets under a day, including sessions with 0% usage.
@@ -56,5 +58,5 @@ and live reset countdowns in English and Spanish.
 
 With Playwright available on `NODE_PATH`, run `node tests/layout.browser.cjs`
 to check the current Claude markup against a local HTML fixture: Fable shown
-by default, day dividers, native toggle, pace labels and colors, page updates, and mobile
+by default, full-width bars, day dividers, native toggle, pace labels and colors, page updates, and mobile
 sizing.

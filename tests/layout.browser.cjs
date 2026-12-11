@@ -80,6 +80,19 @@ const nativeCSS = `
     await page.waitForFunction(() => document.querySelector('button[aria-controls]').getAttribute("aria-expanded") === "true");
     assert.equal(await page.locator('[data-testid="pace-week-scoped"]').isVisible(), true);
     assert.equal((await page.locator('button[aria-controls]').textContent()).trim(), "Weekly limit");
+    assert.equal(await page.locator('[data-testid="week-products"]').isVisible(), false);
+    assert.equal(await page.getByText("50% of weekly limit", { exact: true }).isVisible(), true);
+    // Bars start together right after the widest label and end together,
+    // using more of the row than Claude's fixed 208px label column allows.
+    async function checkBarWidth() {
+      await page.waitForTimeout(150); // the extension's next debounced pass
+      const bounds = await page.locator('[role="meter"]').evaluateAll((bars) => bars
+        .map((bar) => bar.getBoundingClientRect()).filter((r) => r.width).map((r) => ({ x: r.x, right: r.right })));
+      assert.ok(bounds.every((b) => Math.abs(b.x - bounds[0].x) < 1 && Math.abs(b.right - bounds[0].right) < 1),
+        JSON.stringify(bounds));
+      assert.ok(bounds[0].x < 24 + 208 && bounds[0].right > 1000 - 24 - 120, JSON.stringify(bounds));
+    }
+    await checkBarWidth();
     // Day dividers replace the "Now: ..." captions, on the weekly bars only.
     assert.equal(await page.getByText(/^Now:/).count(), 3);
     assert.equal(await page.getByText(/^Now:/).filter({ visible: true }).count(), 0);
@@ -117,6 +130,7 @@ const nativeCSS = `
     });
     await page.waitForFunction(() => document.querySelectorAll("[data-pace-line]")[2].textContent === "65% used");
     assert.match(await page.locator("[data-pace-feedback]").textContent(), /Fable.*could hit the limit/);
+    await checkBarWidth();
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: "/tmp/claude-usage-layout-mobile.png", fullPage: true });
@@ -133,6 +147,6 @@ const nativeCSS = `
     });
     assert.equal(mutations, 0);
     assert.deepEqual(errors, []);
-    console.log("Browser checks passed: Fable shown by default, day dividers, pace labels and colors, native toggle, panel replacement, forecasts, mobile, mutation stability.");
+    console.log("Browser checks passed: Fable shown by default, full-width bars, day dividers, pace labels and colors, native toggle, panel replacement, forecasts, mobile, mutation stability.");
   } finally { await browser.close(); }
 })().catch((error) => { console.error(error); process.exitCode = 1; });
