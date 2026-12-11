@@ -11,60 +11,30 @@
         heading.textContent = "Claude usage";
       }
     }
-    globalThis.__usageLimitResets?.update();
     const bars = document.querySelectorAll(ns.USAGE_BAR_SELECTOR);
-    ns.styleUsageHeadline(bars);
-    ns.hideTopBuyMoreUsage(bars);
     ns.cleanupLimitFeedback(bars);
-    ns.compactUsageRows(bars);
     for (const pb of bars) {
       ns.renameLimitLabel(pb);
       const fill = pb.firstElementChild;
-      ns.applyBarHeight(pb);
-
       const usagePct = parseInt(pb.getAttribute("aria-valuenow") || "0", 10);
       const resetText = ns.updateResetCountdown(pb);
-      if (usagePct === 0) {
-        if (fill) ns.applyUsageFillStyle(pb, ns.NEUTRAL_COLOR);
-        ns.applyTrackStyle(pb, ns.NEUTRAL_COLOR);
-        ns.removeTick(pb);
-        ns.centerPlainUsedSpan(pb);
-        ns.updateLimitFeedback(pb, usagePct, null, resetText);
-        continue;
-      }
-
-      if (!fill) {
-        ns.updateLimitFeedback(pb, usagePct, null, resetText);
-        continue;
-      }
-
-      const result = ns.computePace(usagePct, resetText, pb);
+      // Bars with no usage or no reset window of their own stay neutral grey.
+      const result = usagePct > 0 && fill ? ns.computePace(usagePct, resetText, pb) : null;
       ns.updateLimitFeedback(pb, usagePct, result, resetText);
-
-      if (result) {
-        const color = ns.paceColor(result.position);
-        ns.applyUsageFillStyle(pb, color);
-        ns.applyTrackStyle(pb, color);
-        ns.ensureTick(pb, result.elapsedPct, color);
-        const usedSpan = ns.findUsedSpan(pb);
-        if (usedSpan) {
-          const usedText = (usedSpan.textContent || "").trim();
-          ns.augmentUsedSpan(
-            usedSpan,
-            usagePct,
-            result,
-            color,
-            resetText,
-            usedText,
-          );
-        }
-      } else {
-        ns.applyUsageFillStyle(pb, ns.NEUTRAL_COLOR);
-        ns.applyTrackStyle(pb, ns.NEUTRAL_COLOR);
-        ns.removeTick(pb);
-        ns.centerPlainUsedSpan(pb);
+      const color = result ? ns.paceColor(result.position) : ns.NEUTRAL_COLOR;
+      if (fill) {
+        ns.applyStyle(fill, color);
+        // A square end marks the exact usage; near full it follows the track's curve.
+        const radius = usagePct < 95 ? "0px" : "";
+        if (fill.style.borderRadius !== radius) fill.style.borderRadius = radius;
       }
+      ns.applyTrackStyle(pb, color);
+      ns.markDays(pb, ns.elapsedAndKind(resetText, pb)?.kind === "weekly");
+      const usedSpan = result && ns.findUsedSpan(pb);
+      if (usedSpan) ns.augmentUsedSpan(usedSpan, usagePct, result, color, resetText);
     }
+    // Last, so a markup change here can never block the bar updates above.
+    ns.expandWeeklyLimits();
   }
 
   let pending = null;
@@ -86,7 +56,7 @@
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["style", "class", "data-theme", "aria-valuenow", "aria-label"],
+    attributeFilter: ["style", "class", "data-theme", "aria-valuenow"],
   });
 
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", schedule);

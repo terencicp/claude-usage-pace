@@ -28,12 +28,10 @@ function setup(label, resetText) {
   return { ns, pb, span, sandbox, advance(minutes) { now += minutes * 60_000; } };
 }
 
-test("all three native reset labels become countdowns without the redundant Fable description", () => {
+test("native session and weekly reset labels become countdowns", () => {
   for (const [label, source, expected] of [
     ["Current session", "Resets at 9:30 PM", "Resets in 4h 30m"],
     ["This week", "Resets Sunday 4:00 AM", "Resets in 2d 11h"],
-    ["Fable this week", "Separate weekly limit for Fable · Resets Sunday 4:00 AM",
-      "Resets in 2d 11h"],
   ]) {
     const { ns, pb, span } = setup(label, source);
     assert.ok(ns.updateResetCountdown(pb));
@@ -75,8 +73,8 @@ test("Spanish countdowns retain their locale; unrecognized reset text is untouch
 test("the page runner updates reset countdowns even with zero usage", () => {
   const { ns, pb, span, sandbox } = setup("Current session", "Resets at 9:30 PM");
   pb.getAttribute = () => "0";
-  for (const name of ["cleanupLimitFeedback", "applyBarHeight", "applyTrackStyle",
-    "removeTick", "centerPlainUsedSpan", "updateLimitFeedback"]) ns[name] = () => {};
+  for (const name of ["cleanupLimitFeedback", "applyTrackStyle", "updateLimitFeedback",
+    "markDays", "expandWeeklyLimits"]) ns[name] = () => {};
   Object.assign(sandbox, {
     document: { querySelectorAll: () => [pb], documentElement: {} },
     setTimeout: (callback) => { callback(); return 1; },

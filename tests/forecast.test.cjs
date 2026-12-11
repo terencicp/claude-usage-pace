@@ -18,7 +18,7 @@ for (const file of ["pace_config.js", "pace_parsing.js"]) {
 const ns = sandbox.window.__usagePace;
 ns.findLimitRow = (pb) => ({ textContent: pb.label });
 const session = { label: "Current session", parentElement: null };
-const fable = { label: "Fable this week", parentElement: null };
+const fable = { label: "Fable", parentElement: null };
 
 test("session projection uses elapsed usage rate and predicts 8:50 AM", () => {
   const result = ns.computePace(75, "Resets in 2 hr 30 min", session);

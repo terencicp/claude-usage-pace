@@ -6,27 +6,47 @@ const { chromium } = require("playwright");
 
 const root = path.join(__dirname, "..");
 const fixture = fs.readFileSync(path.join(__dirname, "claude-usage.html"), "utf8");
-// Minimal native utilities from the supplied Claude markup; extension CSS is
-// loaded separately so alignment is exercised through the actual wrappers.
+// Minimal native utilities from the supplied Claude markup.
 const nativeCSS = `
   * { box-sizing: border-box; }
   body { margin: 24px; background: #202020; color: #eee; font: 16px Arial; }
+  ul { list-style: none; margin: 0; padding: 0; } h3 { margin: 0; }
   .flex { display: flex; } .flex-col { flex-direction: column; }
   .flex-wrap { flex-wrap: wrap; } .flex-1 { flex: 1 1 0%; }
-  .w-full { width: 100%; } .w-52 { width: 208px; }
-  .min-w-48 { min-width: 192px; } .min-w-20 { min-width: 80px; }
+  .w-full { width: 100%; } .w-52 { width: 208px; } .w-46 { width: 184px; }
+  .w-fit { width: fit-content; } .w-1 { width: 4px; } .w-3\\.5 { width: 14px; }
+  .w-0\\.5 { width: 2px; }
+  .min-w-32 { min-width: 128px; } .min-w-20 { min-width: 80px; }
+  [class~="min-w-[min(18rem,100%)]"] { min-width: min(18rem, 100%); }
+  .\\@container { container-type: inline-size; }
+  @container (min-width: 36rem) { [class~="@xl:min-w-44"] { min-width: 176px; } }
   .shrink-0 { flex-shrink: 0; } .items-center { align-items: center; }
+  .items-start { align-items: flex-start; }
   .justify-between { justify-content: space-between; }
-  .gap-lg { gap: 24px; } .gap-md { gap: 16px; } .gap-xs { gap: 4px; }
-  .gap-x-lg { column-gap: 24px; } .gap-y-sm { row-gap: 8px; }
-  .pt-lg { padding-top: 24px; } .inline-flex { display: inline-flex; }
-  .block { display: block; } .relative { position: relative; }
-  .absolute { position: absolute; } .inset-y-0 { top: 0; bottom: 0; }
-  .start-0 { left: 0; } .h-full { height: 100%; }
-  .h-1 { height: 4px; } .overflow-hidden { overflow: hidden; }
-  .rounded-full { border-radius: 999px; } .bg-blue-300 { background: #6da8ed; }
+  .justify-center { justify-content: center; } .justify-end { justify-content: flex-end; }
+  .gap-6, .gap-lg { gap: 24px; } .gap-md { gap: 16px; } .gap-xs, .gap-1 { gap: 4px; }
+  .gap-1\\.5 { gap: 6px; } .gap-x-lg { column-gap: 24px; }
+  .gap-y-sm { row-gap: 8px; } .gap-y-xs { row-gap: 4px; }
+  .pt-md { padding-top: 16px; } .pb-md { padding-bottom: 16px; }
+  .pt-4 { padding-top: 16px; } .pt-1\\.5 { padding-top: 6px; }
+  .ps-6 { padding-inline-start: 24px; } .px-2 { padding-inline: 8px; }
+  .py-1\\.5 { padding-block: 6px; } .-mx-2 { margin-inline: -8px; }
+  .-my-1\\.5 { margin-block: -6px; } .-ms-0\\.5 { margin-inline-start: -2px; }
+  .mt-1\\.5 { margin-top: 6px; } .ms-auto { margin-inline-start: auto; }
+  .inline-flex { display: inline-flex; } .block { display: block; }
+  .relative { position: relative; } .absolute { position: absolute; }
+  .inset-0 { inset: 0; } .inset-x-0 { left: 0; right: 0; } .top-full { top: 100%; }
+  .-inset-y-1 { top: -4px; bottom: -4px; } .start-1 { left: 4px; } .top-0 { top: 0; }
+  .top-4\\.5 { top: 18px; } .h-4\\.5 { height: 18px; } .z-1 { z-index: 1; }
+  .h-full { height: 100%; } .h-2 { height: 8px; } .h-px { height: 1px; }
+  .overflow-hidden { overflow: hidden; } .rounded-full { border-radius: 999px; }
+  .bg-accent { background: #2c3a4d; } .bg-fill-accent { background: #2f7fe0; }
+  .bg-ground { background: #202020; } .bg-fill-primary { background: #eee; }
+  .bg-border { background: #333; } .border-s { border-inline-start: 1px solid #555; }
+  .border-b { border-bottom: 1px solid #555; }
   .whitespace-nowrap { white-space: nowrap; } .text-end { text-align: end; }
-  .text-footnote { font-size: 14px; } .text-secondary { color: #bdbdb4; }
+  .text-footnote { font-size: 14px; } .text-caption { font-size: 12px; }
+  .text-secondary { color: #bdbdb4; } .break-words { overflow-wrap: break-word; }
   button { color: inherit; background: none; border: 0; font: inherit; padding: 0; }
   [hidden] { display: none !important; }
 `;
@@ -38,70 +58,70 @@ const nativeCSS = `
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setContent(`<style>${nativeCSS}</style>${fixture}`);
-    await page.addStyleTag({ path: path.join(root, "usage-pace.css") });
     // Model Claude's native panel behavior and retain the actual toggle node.
     await page.evaluate(() => {
-      const toggle = document.querySelector('[data-testid="pace-week-toggle"]');
+      const toggle = document.querySelector('button[aria-controls]');
       window.nativeToggle = toggle;
-      toggle.addEventListener("click", () => {
+      // Claude renders the weekly section collapsed, and its click handler
+      // only attaches after hydration, so the extension's first click is lost.
+      toggle.setAttribute("aria-expanded", "false");
+      document.getElementById(toggle.getAttribute("aria-controls")).hidden = true;
+      setTimeout(() => toggle.addEventListener("click", () => {
         const expanded = toggle.getAttribute("aria-expanded") === "true";
         toggle.setAttribute("aria-expanded", String(!expanded));
         document.getElementById(toggle.getAttribute("aria-controls")).hidden = expanded;
-      });
+      }), 300);
     });
     for (const file of ["pace_config.js", "pace_parsing.js", "pace_dom.js", "content.js"]) {
       await page.addScriptTag({ path: path.join(root, file) });
     }
     await page.waitForFunction(() => document.querySelectorAll("[data-pace-augmented]").length === 3);
 
-    async function checkAlignment() {
-      const bounds = await page.locator('[role="meter"]').evaluateAll((bars) => bars
-        .filter((bar) => bar.getBoundingClientRect().width)
-        .map((bar) => ({ x: bar.getBoundingClientRect().x, right: bar.getBoundingClientRect().right })));
-      assert.ok(bounds.every((b) => Math.abs(b.x - bounds[0].x) < 1), JSON.stringify(bounds));
-      assert.ok(bounds.every((b) => Math.abs(b.right - bounds[0].right) < 1), JSON.stringify(bounds));
-    }
-    await checkAlignment();
-    assert.equal((await page.locator('[data-testid="pace-week-toggle"]').textContent()).trim(), "Weekly limit\uE027");
-    assert.equal(await page.evaluate(() => window.nativeToggle === document.querySelector('[data-testid="pace-week-toggle"]')), true);
+    await page.waitForFunction(() => document.querySelector('button[aria-controls]').getAttribute("aria-expanded") === "true");
+    assert.equal(await page.locator('[data-testid="pace-week-scoped"]').isVisible(), true);
+    assert.equal((await page.locator('button[aria-controls]').textContent()).trim(), "Weekly limit");
+    // Day dividers replace the "Now: ..." captions, on the weekly bars only.
+    assert.equal(await page.getByText(/^Now:/).count(), 3);
+    assert.equal(await page.getByText(/^Now:/).filter({ visible: true }).count(), 0);
+    assert.deepEqual(await page.locator('[role="meter"]').evaluateAll((bars) => bars
+      .map((bar) => Boolean(bar.querySelector("[data-pace-days]")))), [false, true, false, true]);
+    assert.deepEqual(await page.locator("[data-pace-used]").allTextContents(), ["Pace: 9%", "Pace: 117%", "Pace: 36%"]);
+    assert.equal(await page.evaluate(() => window.nativeToggle === document.querySelector('button[aria-controls]')), true);
     const fills = await page.locator('[role="meter"]').evaluateAll((bars) => bars.map((bar) => ({
       value: bar.getAttribute("aria-valuenow"),
-      colors: [...bar.children].map((fill) => getComputedStyle(fill).backgroundColor),
-      share: bar.querySelector('[data-testid="usage-meter-share"]')?.style.inlineSize,
+      color: getComputedStyle(bar.firstElementChild).backgroundColor,
+      radius: getComputedStyle(bar.firstElementChild).borderTopRightRadius,
     })));
-    assert.deepEqual(fills.map((f) => f.value), ["3", "46", "14"]);
-    for (const fill of fills) assert.ok(fill.colors.every((color) => color === fill.colors[0]));
-    assert.equal(fills[1].share, "7%");
-    assert.equal(fills[2].share, "14%");
+    assert.deepEqual(fills.map((f) => f.value), ["3", "46", "7", "14"]);
+    // The Claude Code share of the week has no reset window of its own.
+    assert.notEqual(fills[2].color, fills[1].color);
+    // Fills end square below 95% and keep Claude's rounded end from there up.
+    assert.deepEqual(fills.map((f) => f.radius), ["0px", "0px", "0px", "0px"]);
+    await page.evaluate(() => document.querySelectorAll('[role="meter"]')[2].setAttribute("aria-valuenow", "95"));
+    await page.waitForFunction(() => getComputedStyle(document.querySelectorAll('[role="meter"]')[2].firstElementChild).borderTopRightRadius !== "0px");
     await page.screenshot({ path: "/tmp/claude-usage-layout-fixed.png", fullPage: true });
 
     await page.getByRole("button", { name: "Weekly limit" }).click();
+    await page.waitForTimeout(1500);
+    // A manual collapse is respected rather than reopened.
     assert.equal(await page.locator('[data-testid="pace-week-scoped"]').isVisible(), false);
-    await checkAlignment();
     await page.getByRole("button", { name: "Weekly limit" }).click();
     assert.equal(await page.locator('[data-testid="pace-week-scoped"]').isVisible(), true);
-    await checkAlignment();
 
     // Native data changes and panel replacement must be picked up independently.
     await page.evaluate(() => {
       const panel = document.querySelector('[data-testid="pace-week-scoped"]');
       panel.replaceWith(panel.cloneNode(true));
-      document.querySelectorAll('[role="meter"]')[2].setAttribute("aria-valuenow", "65");
-      document.querySelectorAll('[role="meter"]')[2].firstElementChild.style.transform = "translateX(-35%)";
+      document.querySelectorAll('[role="meter"]')[3].setAttribute("aria-valuenow", "65");
+      document.querySelectorAll('[role="meter"]')[3].firstElementChild.style.transform = "translateX(-35%)";
     });
     await page.waitForFunction(() => document.querySelectorAll("[data-pace-line]")[2].textContent === "65% used");
     assert.match(await page.locator("[data-pace-feedback]").textContent(), /Fable.*could hit the limit/);
-    await checkAlignment();
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    const mobileRows = await page.locator('[data-pace-row]').evaluateAll((rows) => rows.map((row) => ({
-      labelBottom: row.querySelector('[data-pace-label-column]').getBoundingClientRect().bottom,
-      bar: row.querySelector('[role="meter"]').getBoundingClientRect().toJSON(),
-    })));
-    assert.ok(mobileRows.every((row) => row.bar.width > 200 && row.bar.y >= row.labelBottom), JSON.stringify(mobileRows));
     await page.screenshot({ path: "/tmp/claude-usage-layout-mobile.png", fullPage: true });
 
-    // Marking wrappers, recoloring overlays, and renaming buttons must settle.
+    // Recoloring bars and renaming labels must settle.
     await page.waitForTimeout(150);
     const mutations = await page.evaluate(async () => {
       let count = 0;
@@ -113,6 +133,6 @@ const nativeCSS = `
     });
     assert.equal(mutations, 0);
     assert.deepEqual(errors, []);
-    console.log("Browser checks passed: nested row alignment, share colors, native toggle, panel replacement, forecasts, mobile, mutation stability.");
+    console.log("Browser checks passed: Fable shown by default, day dividers, pace labels and colors, native toggle, panel replacement, forecasts, mobile, mutation stability.");
   } finally { await browser.close(); }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

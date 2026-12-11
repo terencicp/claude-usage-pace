@@ -124,29 +124,12 @@
     return minutesUntil(hour, minute, targetDay);
   };
 
-  ns.inferKindFromSection = function inferKindFromSection(pb) {
-    let node = pb;
-    while (node && node.tagName !== "SECTION") node = node.parentElement;
-    if (!node) return null;
-    const h3 = node.querySelector("h3");
-    if (!h3) return null;
-    const text = ns.normalizeText(h3.textContent || "");
-    if (text.includes("weekly") || text.includes("limites semanales"))
-      return "weekly";
-    if (text.includes("plan usage") || text.includes("limites de uso del plan"))
-      return "session";
-    return null;
-  };
-
   ns.inferKind = function inferKind(pb, remainingMin) {
     const row = ns.findLimitRow?.(pb);
     const text = ns.normalizeText(row?.textContent);
     if (/\bfable\b|this week|weekly|esta semana|semanal/.test(text)) return "weekly";
     if (/current session|session limit|sesion actual/.test(text)) return "session";
-    return (
-      ns.inferKindFromSection(pb) ||
-      (remainingMin > ns.SESSION_WINDOW_MIN ? "weekly" : "session")
-    );
+    return remainingMin > ns.SESSION_WINDOW_MIN ? "weekly" : "session";
   };
 
   ns.elapsedAndKind = function elapsedAndKind(resetText, pb) {

@@ -6,9 +6,12 @@ This is a tiny Chrome extension for the degens who treat every unused token
 like a personal insult. It hijacks the progress bars on Claude's usage page
 and recolors them based on whether you're **underfarming, perfectly pacing,
 or about to get rate-limited into oblivion.** Bars that aren't tied to a
-reset window get flattened to neutral grey. That tick mark on the bar?
-That's the elapsed-time marker so you know how deep into the reset window you are.
+reset window get flattened to neutral grey.
 The "Pace: X%" is your grind score so you know if you're ahead or sandbagging.
+Claude's own marker on the bar shows how deep into the reset window you are,
+and faint dividers split the weekly bars into days (replacing Claude's
+"Now: day 6 of 7" caption). The filled part ends square below 95% so the
+exact usage is easy to read.
 
 The mission: **use 100% of your sub. Squeeze every drop. No quota survives.**
 
@@ -17,15 +20,13 @@ The mission: **use 100% of your sub. Squeeze every drop. No quota survives.**
 Supports session and weekly bars, including Fable's separate weekly limit.
 English and Spanish only.
 
-The expandable weekly section shares aligned bars with the session limit.
-Model usage segments follow the pace color, and narrow screens stack labels
-above the meters while keeping Claude's weekly toggle available.
+The expandable weekly section opens by default so Fable is always visible;
+collapse it yourself and it stays collapsed until the page reloads.
+The row layout is Claude's own.
 
 All limit resets show a live countdown: `2d 10h` for weekly resets, or
 `4h 23m` for resets under a day, including sessions with 0% usage.
 Hover over a countdown to see the full reset date, time, and time zone.
-The Limit resets heading also shows a circular badge with the available reset
-count, including `0` when no resets are available.
 
 Tracks adapt to the page theme: dark mode mixes 28% of the bar color with
 72% dark gray (`#202020`), matching ChatGPT Usage Pace. Light mode keeps the
@@ -54,5 +55,6 @@ projections, the 100% threshold, newly opened windows, midnight crossings,
 and live reset countdowns in English and Spanish.
 
 With Playwright available on `NODE_PATH`, run `node tests/layout.browser.cjs`
-to check the current Claude layout, nested weekly limits, native toggle,
-usage segments, page updates, and mobile sizing against a local HTML fixture.
+to check the current Claude markup against a local HTML fixture: Fable shown
+by default, day dividers, native toggle, pace labels and colors, page updates, and mobile
+sizing.

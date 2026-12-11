@@ -4,29 +4,33 @@
 
   const ns = (window.__usagePace = window.__usagePace || {});
 
-  ns.styleUsageHeadline = function styleUsageHeadline(bars) {
-    const firstBar = bars[0];
-    if (!firstBar) return;
-    const headline = [...document.querySelectorAll('[data-settings-item] > p.text-title.font-semibold')]
-      .find((el) => el.tagName === "P" && (el.compareDocumentPosition(firstBar) & 4));
-    if (!headline) return;
-    for (const [property, value] of [["font-size", "20px"], ["line-height", "1.3"], ["margin-bottom", "-4px"]]) {
-      if (headline.style.getPropertyValue(property) !== value
-        || headline.style.getPropertyPriority(property) !== "important") {
-        headline.style.setProperty(property, value, "important");
+  // Claude folds model limits (Fable) under the weekly row. Open each mounted
+  // toggle through its own click handler, retrying while the page is still
+  // hydrating (early clicks are ignored), and leave it alone once it has been
+  // open so a manual collapse sticks until the page renders the toggle again.
+  const WEEKLY_TOGGLE_SELECTOR = '[data-testid="pace-week"] button[aria-expanded][aria-controls]';
+  const EXPAND_RETRY_MS = 1000;
+  const EXPAND_MAX_ATTEMPTS = 15;
+  const weeklyToggles = new WeakMap();
+  ns.expandWeeklyLimits = function expandWeeklyLimits() {
+    for (const toggle of document.querySelectorAll(WEEKLY_TOGGLE_SELECTOR)) {
+      let state = weeklyToggles.get(toggle);
+      if (!state) {
+        weeklyToggles.set(toggle, (state = { done: false, attempts: 0, lastClick: 0 }));
+        // Any real click means the person has taken over this toggle.
+        toggle.addEventListener("click", (event) => { if (event.isTrusted) state.done = true; }, true);
       }
-    }
-  };
-
-  ns.hideTopBuyMoreUsage = function hideTopBuyMoreUsage(bars) {
-    const firstBar = bars[0];
-    if (!firstBar) return;
-    const button = [...document.querySelectorAll('button[data-cds="Button"]')].find((el) =>
-      (el.textContent || "").trim() === "Buy more usage"
-      && (el.compareDocumentPosition(firstBar) & 4));
-    if (button && (button.style.getPropertyValue("display") !== "none"
-      || button.style.getPropertyPriority("display") !== "important")) {
-      button.style.setProperty("display", "none", "important");
+      if (state.done) continue;
+      if (toggle.getAttribute("aria-expanded") !== "false") {
+        state.done = true;
+        continue;
+      }
+      // Wait between clicks so a slow re-render isn't toggled back closed.
+      if (state.attempts >= EXPAND_MAX_ATTEMPTS || Date.now() - state.lastClick < EXPAND_RETRY_MS) continue;
+      state.attempts++;
+      state.lastClick = Date.now();
+      toggle.click();
+      setTimeout(expandWeeklyLimits, EXPAND_RETRY_MS + 50);
     }
   };
 
@@ -41,27 +45,24 @@
     return null;
   }
 
-  ns.findResetSpan = function findResetSpan(progressbar) {
-    return walkRow(progressbar, 10, (row) => {
+  function findReset(pb) {
+    return walkRow(pb, 10, (row) => {
       for (const span of row.querySelectorAll("span")) {
-        if (span.children.length) continue;
-        const t = (span.textContent || "").trim();
-        if (ns.RESET_TEXT_RE.test(t)) return span;
+        if (!span.children.length && ns.RESET_TEXT_RE.test((span.textContent || "").trim())) {
+          return { row, span };
+        }
       }
       return undefined;
     });
-  };
-
-  ns.findResetText = function findResetText(progressbar) {
-    return ns.findResetSpan(progressbar)?.textContent.trim() || null;
-  };
+  }
+  ns.findResetSpan = (pb) => findReset(pb)?.span ?? null;
+  ns.findLimitRow = (pb) => findReset(pb)?.row ?? null;
 
   ns.renameLimitLabel = function renameLimitLabel(pb) {
     const labels = {
       "current session": "Session limit",
       "this week": "Weekly limit",
       "fable": "Fable (weekly)",
-      "fable this week": "Fable (weekly)",
     };
     walkRow(pb, 10, (row) => {
       for (const span of row.querySelectorAll("span")) {
@@ -103,10 +104,8 @@
         resetCountdowns.delete(span);
         return text;
       }
-      const match = /Resets\s|Se\s+restablece\b/i.exec(text);
       state = {
         resetAt: Date.now() + timing.remainingMin * 60_000,
-        prefix: text.slice(0, match.index).replace(/^Separate weekly limit for Fable\s*·\s*/i, ""),
         label: ns.detectLocale(text) === "es" ? "Se restablece en" : "Resets in",
       };
       state.title = new Intl.DateTimeFormat(ns.detectLocale(text), {
@@ -116,68 +115,10 @@
       resetCountdowns.set(span, state);
     }
     const remainingMin = Math.max(0, (state.resetAt - Date.now()) / 60_000);
-    state.displayedText = `${state.prefix}${state.label} ${ns.formatResetCountdown(remainingMin)}`;
+    state.displayedText = `${state.label} ${ns.formatResetCountdown(remainingMin)}`;
     if (span.textContent !== state.displayedText) span.textContent = state.displayedText;
     if (span.title !== state.title) span.title = state.title;
-    return `${state.prefix}${state.label} ${remainingMin} min`;
-  };
-
-  ns.findLimitRow = function findLimitRow(progressbar) {
-    return walkRow(progressbar, 10, (row) => {
-      for (const span of row.querySelectorAll("span")) {
-        if (!span.children.length && ns.RESET_TEXT_RE.test(span.textContent.trim())) return row;
-      }
-      return undefined;
-    });
-  };
-
-  // Share an intrinsic label column so every bar starts just after the widest
-  // label/countdown, instead of reserving Claude's fixed w-52 column.
-  ns.compactUsageRows = function compactUsageRows(bars) {
-    const parents = new Set();
-    for (const pb of bars) {
-      const row = ns.findLimitRow(pb);
-      const reset = ns.findResetSpan(pb);
-      if (!row?.children || !reset) continue;
-      const labelColumn = [...row.children].find((el) => el.contains(reset));
-      const meterColumn = [...row.children].find((el) => el.contains(pb));
-      if (!labelColumn || !meterColumn || labelColumn === meterColumn) continue;
-      for (const span of labelColumn.querySelectorAll("span")) {
-        if (!span.children.length && span.textContent.trim() === "Up to 50% of your weekly limit"
-          && span.style.getPropertyValue("display") !== "none") {
-          span.style.setProperty("display", "none", "important");
-        }
-      }
-      for (const [el, name] of [[row, "data-pace-row"],
-        [labelColumn, "data-pace-label-column"], [meterColumn, "data-pace-meter-column"]]) {
-        if (!el.hasAttribute(name)) el.setAttribute(name, "");
-      }
-      if (row.parentElement) parents.add(row.parentElement);
-    }
-    // Propagate the shared columns through Claude's Collapsible and panel
-    // wrappers, including an empty panel while its content is unmounted.
-    for (let parent of parents) {
-      while (parent?.children?.length) {
-        const panelIds = new Set([...parent.querySelectorAll("button[aria-controls]")]
-          .map((button) => button.getAttribute("aria-controls")));
-        if (![...parent.children].every((el) =>
-          el.matches("[data-pace-row], [data-pace-rows], [data-pace-feedback]")
-          || (el.id && panelIds.has(el.id) && !el.children.length))) break;
-        if (!parent.hasAttribute("data-pace-rows")) parent.setAttribute("data-pace-rows", "");
-        if (parent.matches("[data-settings-item], section")) break;
-        parent = parent.parentElement;
-      }
-    }
-  };
-
-  ns.applyUsageFillStyle = function applyUsageFillStyle(pb, color) {
-    // Scoped usage shares are separate native fills layered above the main
-    // one. Preserve their size/semantics and give them the same pace color.
-    for (const fill of pb.children) {
-      if (fill === pb.firstElementChild || fill.hasAttribute("data-usage-bar-fill")) {
-        ns.applyStyle(fill, color);
-      }
-    }
+    return `${state.label} ${remainingMin} min`;
   };
 
   // Extra feedback belongs to its own limit, leaving Claude's weekly headline intact.
@@ -207,8 +148,7 @@
         fontSize: "14px", lineHeight: "1.45", margin: "8px 0 16px",
         maxWidth: "100%", textWrap: "pretty",
       });
-      if (row.tagName === "SECTION") row.appendChild(message);
-      else row.insertAdjacentElement("afterend", message);
+      row.insertAdjacentElement("afterend", message);
       state = { row, message };
       feedback.set(pb, state);
     }
@@ -251,11 +191,6 @@
     lastTrackApplied.set(pb, trackColor);
   };
 
-  ns.applyBarHeight = function applyBarHeight(pb) {
-    if (pb.style.getPropertyValue("height") === ns.BAR_HEIGHT) return;
-    pb.style.setProperty("height", ns.BAR_HEIGHT, "important");
-  };
-
   ns.findUsedSpan = function findUsedSpan(pb) {
     return walkRow(pb, 6, (row) => {
       for (const s of row.querySelectorAll("span")) {
@@ -267,86 +202,75 @@
         if (s.hasAttribute("data-pace-augmented")) return s;
         if (s.children.length === 0) {
           const t = (s.textContent || "").trim();
-          if (ns.USED_TEXT_RE.test(t) || ns.USED_TEXT_ES_RE.test(t)) return s;
+          if (ns.USED_TEXT_RE.test(t)) return s;
         }
       }
       return undefined;
     });
   };
 
-  ns.augmentUsedSpan = function augmentUsedSpan(
-    usedSpan,
-    usagePct,
-    result,
-    color,
-    resetText,
-    usedText,
-  ) {
+  ns.augmentUsedSpan = function augmentUsedSpan(usedSpan, usagePct, result, color, resetText) {
     let inner = usedSpan.querySelector(":scope > [data-pace-used]");
     let paceLine = usedSpan.querySelector(":scope > [data-pace-line]");
-    let locale = usedSpan.dataset.paceLocale;
-
-    if (!locale) {
-      locale = ns.detectLocale(resetText, usedText);
-      usedSpan.dataset.paceLocale = locale;
+    if (!usedSpan.dataset.paceLocale) {
+      usedSpan.dataset.paceLocale = ns.detectLocale(resetText, usedSpan.textContent);
     }
-
     if (!inner || !paceLine) {
       usedSpan.textContent = "";
-      usedSpan.style.setProperty("display", "inline-flex", "important");
-      usedSpan.style.setProperty("flex-direction", "column", "important");
-      usedSpan.style.setProperty("align-items", "center", "important");
-      usedSpan.style.setProperty("text-align", "center", "important");
-      usedSpan.style.setProperty("line-height", "1.15", "important");
       usedSpan.setAttribute("data-pace-augmented", "1");
-
+      for (const [property, value] of [["display", "inline-flex"], ["flex-direction", "column"],
+        ["align-items", "flex-end"], ["line-height", "1.15"]]) {
+        usedSpan.style.setProperty(property, value, "important");
+      }
       inner = document.createElement("span");
       inner.setAttribute("data-pace-used", "1");
-      inner.style.setProperty("white-space", "nowrap", "important");
-      usedSpan.appendChild(inner);
-
       paceLine = document.createElement("span");
       paceLine.setAttribute("data-pace-line", "1");
       paceLine.style.setProperty("font-size", "0.78em", "important");
-      paceLine.style.setProperty("white-space", "nowrap", "important");
       paceLine.style.setProperty("margin-top", "1px", "important");
-      paceLine.style.setProperty(
-        "font-variant-numeric",
-        "tabular-nums",
-        "important",
-      );
-      usedSpan.appendChild(paceLine);
+      usedSpan.append(inner, paceLine);
     }
 
-    const paceLabel = locale === "es" ? "Ritmo" : "Pace";
-    const usedLabel = locale === "es" ? "usado" : "used";
-    const paceText = `${paceLabel}: ${ns.formatPace(result.pace)}`;
+    const es = usedSpan.dataset.paceLocale === "es";
+    const paceText = `${es ? "Ritmo" : "Pace"}: ${ns.formatPace(result.pace)}`;
     if (inner.textContent !== paceText) inner.textContent = paceText;
-
-    const lineText = `${usagePct}% ${usedLabel}`;
+    const lineText = `${usagePct}% ${es ? "usado" : "used"}`;
     if (paceLine.textContent !== lineText) paceLine.textContent = lineText;
-
     if (inner.dataset.appliedColor !== color) {
       inner.style.setProperty("color", color, "important");
       inner.dataset.appliedColor = color;
     }
   };
 
-  ns.centerPlainUsedSpan = function centerPlainUsedSpan(pb) {
-    walkRow(pb, 6, (row) => {
-      for (const s of row.querySelectorAll("span")) {
-        if (s.hasAttribute("data-pace-augmented")) continue;
-        if (s.children.length === 0) {
-          const t = (s.textContent || "").trim();
-          if (ns.USED_TEXT_RE.test(t) || ns.USED_TEXT_ES_RE.test(t)) {
-            s.style.setProperty("display", "inline-block", "important");
-            s.style.setProperty("text-align", "center", "important");
-            return true;
-          }
-        }
+  // Replace Claude's "Now: day 6 of 7" caption with faint day dividers inside
+  // the weekly bars. The caption is the only visible sibling of the meter.
+  ns.markDays = function markDays(pb, weekly) {
+    for (const el of pb.parentElement?.parentElement?.children || []) {
+      if (el.tagName === "SPAN" && !el.hasAttribute("aria-hidden") && el.style.display !== "none") {
+        el.style.setProperty("display", "none", "important");
       }
-      return undefined;
-    });
+    }
+    let marks = pb.querySelector(":scope > [data-pace-days]");
+    if (!weekly) {
+      marks?.remove();
+      return;
+    }
+    if (!marks) {
+      marks = document.createElement("div");
+      marks.setAttribute("data-pace-days", "");
+      Object.assign(marks.style, { position: "absolute", inset: "0", pointerEvents: "none" });
+      pb.appendChild(marks);
+    }
+    const color = ns.isDarkTheme(pb) ? "rgb(255 255 255 / 0.22)" : "rgb(0 0 0 / 0.2)";
+    if (marks.dataset.color === color) return;
+    const stops = [];
+    for (let day = 1; day < 7; day++) {
+      const at = `${(day / 7 * 100).toFixed(3)}%`;
+      stops.push(`transparent calc(${at} - 0.5px)`, `${color} calc(${at} - 0.5px)`,
+        `${color} calc(${at} + 0.5px)`, `transparent calc(${at} + 0.5px)`);
+    }
+    marks.style.backgroundImage = `linear-gradient(to right, ${stops.join(", ")})`;
+    marks.dataset.color = color;
   };
 
   ns.isDarkTheme = function isDarkTheme(pb) {
@@ -364,59 +288,5 @@
     if (root.classList.contains("dark") || root.dataset.theme === "dark") return true;
     if (root.classList.contains("light") || root.dataset.theme === "light") return false;
     return matchMedia("(prefers-color-scheme: dark)").matches;
-  };
-
-  ns.pickTickColor = function pickTickColor(pb) {
-    return ns.isDarkTheme(pb) ? "#f5f5f5" : "#121212";
-  };
-
-  ns.tickColor = function tickColor(color, pb) {
-    if (ns.isDarkTheme(pb)) return "#fff";
-    return `color-mix(in oklch, ${color}, black 35%)`;
-  };
-
-  ns.ensureTick = function ensureTick(pb, elapsedPct, color) {
-    const host = pb.parentElement;
-    if (!host) return;
-
-    if (!host.hasAttribute("data-pace-tick-host")) {
-      const cs = getComputedStyle(host);
-      if (cs.position === "static")
-        host.style.setProperty("position", "relative", "important");
-      host.setAttribute("data-pace-tick-host", "1");
-    }
-
-    let tick = host.querySelector(":scope > [data-pace-tick]");
-    if (!tick) {
-      tick = document.createElement("div");
-      tick.setAttribute("data-pace-tick", "1");
-      Object.assign(tick.style, {
-        position: "absolute",
-        top: "50%",
-        width: "2px",
-        height: "calc(100% + 8px)",
-        transform: "translate(-50%, -50%)",
-        borderRadius: "1px",
-        pointerEvents: "none",
-        zIndex: "2",
-      });
-      host.appendChild(tick);
-    }
-
-    const leftStr = `${elapsedPct.toFixed(2)}%`;
-    if (tick.style.left !== leftStr) tick.style.left = leftStr;
-
-    const tickColor = color ? ns.tickColor(color, pb) : ns.pickTickColor(pb);
-    if (tick.dataset.appliedColor !== tickColor) {
-      tick.style.setProperty("background-color", tickColor, "important");
-      tick.dataset.appliedColor = tickColor;
-    }
-  };
-
-  ns.removeTick = function removeTick(pb) {
-    const host = pb.parentElement;
-    if (!host) return;
-    const tick = host.querySelector(":scope > [data-pace-tick]");
-    if (tick) tick.remove();
   };
 })();
