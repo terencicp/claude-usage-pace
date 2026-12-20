@@ -86,3 +86,24 @@ test("the page runner updates reset countdowns even with zero usage", () => {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "content.js"), "utf8"), sandbox);
   assert.equal(span.textContent, "Resets in 4h 30m");
 });
+
+test("a fresh week's reset date becomes a countdown, in English and Spanish", () => {
+  for (const [label, source, expected] of [
+    ["This week", "Resets Oct 15, 3:00 AM", "Resets in 6d 10h"],
+    ["Fable", "Resets Oct 15, 3:00\u202fAM", "Resets in 6d 10h"],
+    ["Esta semana", "Se restablece el 15 oct, 3:00", "Se restablece en 6d 10h"],
+  ]) {
+    const { ns, pb, span } = setup(label, source);
+    const resetText = ns.updateResetCountdown(pb);
+    assert.equal(span.textContent, expected);
+    const result = ns.computePace(0, resetText, pb);
+    assert.equal(result.kind, "weekly");
+    assert.equal(result.pace, 0);
+  }
+});
+
+test("a reset date already past belongs to next year", () => {
+  const { ns } = setup("This week", "");
+  assert.ok(ns.parseMonthDate("Resets Oct 1, 3:00 AM") > 300 * 1440);
+  assert.ok(ns.parseMonthDate("Resets Oct 8, 3:00 PM") === 0);
+});

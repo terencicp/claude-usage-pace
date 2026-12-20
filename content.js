@@ -19,11 +19,13 @@
     ns.cleanupLimitFeedback(bars);
     for (const pb of bars) {
       ns.renameLimitLabel(pb);
-      const fill = pb.firstElementChild;
+      // At 0% Claude renders an empty meter, so skip our own day dividers.
+      const fill = pb.querySelector?.(":scope > :not([data-pace-days]):not([data-testid='usage-meter-share'])")
+        ?? null;
       const usagePct = parseInt(pb.getAttribute("aria-valuenow") || "0", 10);
       const resetText = ns.updateResetCountdown(pb);
-      // Bars with no usage or no reset window of their own stay neutral grey.
-      const result = usagePct > 0 && fill ? ns.computePace(usagePct, resetText, pb) : null;
+      // Bars with no reset window of their own stay neutral grey.
+      const result = ns.computePace(usagePct, resetText, pb);
       ns.updateLimitFeedback(pb, usagePct, result, resetText);
       const color = result ? ns.paceColor(result.position) : ns.NEUTRAL_COLOR;
       if (fill) {

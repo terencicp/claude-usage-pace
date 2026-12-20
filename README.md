@@ -28,6 +28,9 @@ per-product breakdown of the week (the Claude Code row) is hidden.
 
 All limit resets show a live countdown: `2d 10h` for weekly resets, or
 `4h 23m` for resets under a day, including sessions with 0% usage.
+A fresh week, where Claude shows a reset date ("Resets Dec 27, 3:00 AM")
+instead of a countdown, is paced too: at 0% the bar is green with
+"Pace: 0%".
 Hover over a countdown to see the full reset date, time, and time zone.
 
 Tracks adapt to the page theme: dark mode mixes 28% of the bar color with

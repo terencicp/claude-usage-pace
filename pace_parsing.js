@@ -124,6 +124,34 @@
     return minutesUntil(hour, minute, targetDay);
   };
 
+  const MONTH_MAP = {
+    jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+    jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+    ene: 0, abr: 3, ago: 7, set: 8, dic: 11,
+  };
+
+  ns.parseMonthDate = function parseMonthDate(text) {
+    // A fresh week shows a date instead of a countdown.
+    // English: "Resets Dec 27, 3:00 AM"
+    // Spanish: "Se restablece el 27 dic, 3:00"
+    const t = ns.normalizeText(text);
+    const m = t.match(
+      /^(?:resets|se\s+restablece)\s+(?:el\s+)?(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})|(\d{1,2})\s+(?:de\s+)?([a-z]{3})[a-z]*\.?)\s*,?\s*(?:(\d{4})\s*,?\s*)?(?:(?:at|a\s+las?)\s+)?(\d{1,2}):(\d{2})\s*(?:([ap])\.?\s*m\.?)?$/,
+    );
+    if (!m) return null;
+    const month = MONTH_MAP[m[1] || m[4]];
+    if (month === undefined) return null;
+    const day = parseInt(m[2] || m[3], 10);
+    const hour = to24h(parseInt(m[6], 10), m[8]);
+    const minute = parseInt(m[7], 10);
+    const now = new Date();
+    let year = m[5] ? parseInt(m[5], 10) : now.getFullYear();
+    let at = new Date(year, month, day, hour, minute);
+    // "Jan 2" seen in late December belongs to next year.
+    if (!m[5] && now - at > 24 * 60 * 60_000) at = new Date(++year, month, day, hour, minute);
+    return Math.max(0, (at - now) / 60_000);
+  };
+
   ns.inferKind = function inferKind(pb, remainingMin) {
     const row = ns.findLimitRow?.(pb);
     const text = ns.normalizeText(row?.textContent);
@@ -136,7 +164,7 @@
     if (!resetText) return null;
 
     const remainingMin =
-      ns.parseRelative(resetText) ?? ns.parseTimeOfDay(resetText);
+      ns.parseRelative(resetText) ?? ns.parseTimeOfDay(resetText) ?? ns.parseMonthDate(resetText);
     if (remainingMin !== null) {
       const kind = ns.inferKind(pb, remainingMin);
       const win =

@@ -61,15 +61,20 @@ const nativeCSS = `
     // Model Claude's native panel behavior and retain the actual toggle node.
     await page.evaluate(() => {
       const toggle = document.querySelector('button[aria-controls]');
+      const panelId = toggle.getAttribute("aria-controls");
       window.nativeToggle = toggle;
-      // Claude renders the weekly section collapsed, and its click handler
-      // only attaches after hydration, so the extension's first click is lost.
-      toggle.setAttribute("aria-expanded", "false");
-      document.getElementById(toggle.getAttribute("aria-controls")).hidden = true;
+      // Claude renders the weekly section collapsed, with aria-controls only
+      // while open, and its click handler only attaches after hydration, so
+      // the extension's first click is lost.
+      const setExpanded = (expanded) => {
+        toggle.setAttribute("aria-expanded", String(expanded));
+        if (expanded) toggle.setAttribute("aria-controls", panelId);
+        else toggle.removeAttribute("aria-controls");
+        document.getElementById(panelId).hidden = !expanded;
+      };
+      setExpanded(false);
       setTimeout(() => toggle.addEventListener("click", () => {
-        const expanded = toggle.getAttribute("aria-expanded") === "true";
-        toggle.setAttribute("aria-expanded", String(!expanded));
-        document.getElementById(toggle.getAttribute("aria-controls")).hidden = expanded;
+        setExpanded(toggle.getAttribute("aria-expanded") !== "true");
       }), 300);
     });
     for (const file of ["pace_config.js", "pace_parsing.js", "pace_dom.js", "content.js"]) {
@@ -77,7 +82,7 @@ const nativeCSS = `
     }
     await page.waitForFunction(() => document.querySelectorAll("[data-pace-augmented]").length === 3);
 
-    await page.waitForFunction(() => document.querySelector('button[aria-controls]').getAttribute("aria-expanded") === "true");
+    await page.waitForFunction(() => window.nativeToggle.getAttribute("aria-expanded") === "true");
     assert.equal(await page.locator('[data-testid="pace-week-scoped"]').isVisible(), true);
     assert.equal((await page.locator('button[aria-controls]').textContent()).trim(), "Weekly limit");
     assert.equal(await page.locator('[data-testid="week-products"]').isVisible(), false);
@@ -113,6 +118,26 @@ const nativeCSS = `
     await page.evaluate(() => document.querySelectorAll('[role="meter"]')[2].setAttribute("aria-valuenow", "95"));
     await page.waitForFunction(() => getComputedStyle(document.querySelectorAll('[role="meter"]')[2].firstElementChild).borderTopRightRadius !== "0px");
     await page.screenshot({ path: "/tmp/claude-usage-layout-fixed.png", fullPage: true });
+
+    // A fresh week: Claude renders the weekly meter at 0% with no fill at all.
+    // It still gets a pace, a green track and uncolored day dividers.
+    const greenTrack = await page.evaluate(() => {
+      const weekly = document.querySelectorAll('[role="meter"]')[1];
+      weekly.querySelector(":scope > :not([data-pace-days])").remove();
+      weekly.setAttribute("aria-valuenow", "0");
+      return getComputedStyle(document.querySelectorAll('[role="meter"]')[0]).backgroundColor;
+    });
+    await page.waitForFunction(() => document.querySelectorAll("[data-pace-used]")[1].textContent === "Pace: 0%");
+    await page.waitForTimeout(150);
+    const fresh = await page.evaluate(() => {
+      const weekly = document.querySelectorAll('[role="meter"]')[1];
+      return {
+        track: getComputedStyle(weekly).backgroundColor,
+        days: getComputedStyle(weekly.querySelector("[data-pace-days]")).backgroundColor,
+        used: document.querySelectorAll("[data-pace-line]")[1].textContent,
+      };
+    });
+    assert.deepEqual(fresh, { track: greenTrack, days: "rgba(0, 0, 0, 0)", used: "0% used" });
 
     await page.getByRole("button", { name: "Weekly limit" }).click();
     await page.waitForTimeout(1500);

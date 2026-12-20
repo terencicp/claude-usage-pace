@@ -31,7 +31,8 @@
   // toggle through its own click handler, retrying while the page is still
   // hydrating (early clicks are ignored), and leave it alone once it has been
   // open so a manual collapse sticks until the page renders the toggle again.
-  const WEEKLY_TOGGLE_SELECTOR = '[data-testid="pace-week"] button[aria-expanded][aria-controls]';
+  // Claude's toggle only carries aria-controls while open, so don't require it.
+  const WEEKLY_TOGGLE_SELECTOR = '[data-testid="pace-week"] > :first-child button[aria-expanded]';
   const EXPAND_RETRY_MS = 1000;
   const EXPAND_MAX_ATTEMPTS = 15;
   const weeklyToggles = new WeakMap();
